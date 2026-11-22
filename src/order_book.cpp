@@ -166,7 +166,7 @@ namespace orderflow_engine {
         level->remove_order(order);
 
         // 将空 PriceLevel 删除
-        if (level->total_volume() == 0) {
+        if (level->is_empty()) {
             // 从对应的订单簿中移除空 PriceLevel
             if (order->side == Side::SELL) {
                 ask_.erase(order->price);
@@ -176,13 +176,50 @@ namespace orderflow_engine {
         }
 
         // 释放对应订单的内存
-        delete order;
         order_index_.erase(it);
+        delete order;
 
     }
 
     void OrderBook::on_execute(const Event& event) {
-        
+        if (event.volume <= 0) {
+            is_good_ = false;
+            return;
+        }
+
+        const auto it = order_index_.find(event.order_id);
+
+        // 如果订单不在 OrderBook 中，加入 Pending_trade_
+        if (it == order_index_.end()) {
+            pending_trade_[event.order_id] += event.volume;
+            return;
+        }
+
+        Order* order = it->second;
+        if (order->volume < event.volume) {
+            // 负值防御：成交量大于挂单剩余量
+            is_good_ = false;
+            return;
+        }
+
+        // 在对应的 PriceLevel reduce 对应订单
+        auto* level = static_cast<PriceLevel*>(order->level);
+        level->reduce_order(order, event.volume);
+
+        if (order->volume == 0) {
+            level->remove_order(order);
+            if (level->is_empty()) {
+                if (order->side == Side::BUY) {
+                    bid_.erase(order->price);
+                } else {
+                    ask_.erase(order->price);
+                }
+            }
+            // 释放内存
+            order_index_.erase(it);
+            delete order;
+        }
+
     }
 
     OrderBook::~OrderBook() {
