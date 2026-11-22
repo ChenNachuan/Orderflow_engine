@@ -21,7 +21,13 @@ endif()
 # ------------------------------------------------------------------------------
 # Options
 # ------------------------------------------------------------------------------
-option(ORDERFLOW_ENGINE_BUILD_TESTS     "Build unit tests" OFF)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(_ORDERFLOW_ENGINE_IS_TOP_LEVEL ON)
+else()
+    set(_ORDERFLOW_ENGINE_IS_TOP_LEVEL OFF)
+endif()
+
+option(ORDERFLOW_ENGINE_BUILD_TESTS     "Build unit tests" ${_ORDERFLOW_ENGINE_IS_TOP_LEVEL})
 option(ORDERFLOW_ENGINE_BUILD_EXAMPLES  "Build example programs" OFF)
 option(ORDERFLOW_ENGINE_ENABLE_WARNINGS "Enable strict compiler warnings" ON)
 

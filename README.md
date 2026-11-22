@@ -17,12 +17,12 @@
   - 核心基础类型定义（[types.h](include/orderflow_engine/types.h)：`EventType`、`Side`、`Event`）
   - 订单节点结构（[order.h](include/orderflow_engine/order.h)：`Order` 节点、侵入式双向指针 `prev`/`next` 与价位回指 `void* level`）
   - 价位队列管理（[price_level.h](include/orderflow_engine/price_level.h)、[price_level.cpp](src/price_level.cpp)：`PriceLevel` 侵入式双向链表与增量量价维护 `add_order` / `reduce_order` / `remove_order`）
+  - 订单簿引擎（[order_book.h](include/orderflow_engine/order_book.h)、[order_book.cpp](src/order_book.cpp)：`apply`、`on_add`、`on_cancel`、`on_execute`、`pending_trade_` 乱序兜底与三段集合竞价状态机）
+  - 单元测试套件（[test_order_book.cpp](tests/test_order_book.cpp)：覆盖 10 个核心场景、5 步手算基准、竞价状态机与负值防御）
 - **进行中**
-  - `OrderBook` 核心事件处理（`apply`、`on_add`、`on_cancel`、`on_execute`、`pending_trades` 与集合竞价状态机）
-- **计划中**
-  - 单元测试套件与十档快照对拍验证
   - 19 维微观结构特征提取器（`BookSnapshot` / `FeatureExtractor`）
-  - `pybind11` Python 绑定接口
+- **计划中**
+  - `pybind11` Python 绑定接口与十档快照对拍验证
   - 高性能优化（`free-list` 对象池、`flat_hash_map`、有序连续数组等）
 
 ## 目录结构
@@ -41,10 +41,13 @@ Orderflow_engine/
 │       ├── types.h         # EventType, Side, Event
 │       ├── order.h         # Order 活跃挂单节点
 │       ├── price_level.h   # PriceLevel 单价位 FIFO 队列
-│       └── order_book.h    # OrderBook 订单簿接口（开发中）
+│       └── order_book.h    # OrderBook 订单簿接口
 ├── src/
-│   └── price_level.cpp     # PriceLevel 实现
-├── tests/                  # 单元测试（规划中）
+│   ├── price_level.cpp     # PriceLevel 实现
+│   └── order_book.cpp      # OrderBook 实现
+├── tests/
+│   ├── CMakeLists.txt
+│   └── test_order_book.cpp # OrderBook 单元测试
 └── pybind/                 # Python 绑定（规划中）
 ```
 
@@ -66,18 +69,16 @@ cmake --build build
 
 | 选项 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `ORDERFLOW_ENGINE_BUILD_TESTS` | `OFF` | 构建单元测试（需存在 `tests/CMakeLists.txt`） |
+| `ORDERFLOW_ENGINE_BUILD_TESTS` | 顶层构建为 `ON`，子项目引入为 `OFF` | 构建单元测试 |
 | `ORDERFLOW_ENGINE_BUILD_EXAMPLES` | `OFF` | 构建示例程序（需存在 `examples/CMakeLists.txt`） |
 | `ORDERFLOW_ENGINE_ENABLE_WARNINGS` | `ON` | 为静态库目标启用严格编译警告（`-Wall -Wextra -Wpedantic`） |
 
-### 运行测试（规划中）
-
-接入 `tests/` 目录后，可通过以下方式编译并运行全部测试：
+### 运行测试
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DORDERFLOW_ENGINE_BUILD_TESTS=ON
 cmake --build build
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -V
 ```
 
 ### 作为子项目集成
