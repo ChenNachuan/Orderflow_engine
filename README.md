@@ -18,7 +18,7 @@
   - 订单节点结构（[order.h](include/orderflow_engine/order.h)：`Order` 节点、侵入式双向指针 `prev`/`next` 与价位回指 `void* level`）
   - 价位队列管理（[price_level.h](include/orderflow_engine/price_level.h)、[price_level.cpp](src/price_level.cpp)：`PriceLevel` 侵入式双向链表与增量量价维护 `add_order` / `reduce_order` / `remove_order`）
   - 订单簿引擎（[order_book.h](include/orderflow_engine/order_book.h)、[order_book.cpp](src/order_book.cpp)：`apply`、`on_add`、`on_cancel`、`on_execute`、`pending_trade_` 乱序兜底与三段集合竞价状态机）
-  - 单元测试套件（[test_order_book.cpp](tests/test_order_book.cpp)：覆盖 10 个核心场景、5 步手算基准、竞价状态机与负值防御）
+  - 单元测试套件（[test_order_book.cpp](tests/test_order_book.cpp)：基于 GoogleTest，覆盖 10 个核心场景、5 步手算基准、竞价状态机与负值防御）
 - **进行中**
   - 19 维微观结构特征提取器（`BookSnapshot` / `FeatureExtractor`）
 - **计划中**
@@ -47,13 +47,14 @@ Orderflow_engine/
 │   └── order_book.cpp      # OrderBook 实现
 ├── tests/
 │   ├── CMakeLists.txt
-│   └── test_order_book.cpp # OrderBook 单元测试
+│   └── test_order_book.cpp # OrderBook 单元测试（GoogleTest）
 └── pybind/                 # Python 绑定（规划中）
 ```
 
 ## 依赖环境
 
 - **核心 C++ 引擎**：CMake >= 3.20、支持 C++20 的编译器（Clang / GCC / MSVC）
+- **单元测试**：GoogleTest（优先查找本地已安装的 `GTest`，未安装时由 CMake `FetchContent` 自动拉取 `v1.15.2`）
 - **Python 集成层（规划中）**：Python 3.10+、`pybind11`、NumPy、PyArrow
 
 ## 构建与测试

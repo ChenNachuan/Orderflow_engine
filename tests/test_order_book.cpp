@@ -1,8 +1,5 @@
 #include <cstdint>
-#include <iostream>
-#include <stdexcept>
-#include <string>
-#include <vector>
+#include <gtest/gtest.h>
 
 #include "orderflow_engine/order.h"
 #include "orderflow_engine/order_book.h"
@@ -22,48 +19,6 @@ namespace {
     constexpr uint64_t kTime0930Ns = 93'000'000ULL * 1'000'000ULL;
     constexpr uint64_t kTime1000Ns = 100'000'000ULL * 1'000'000ULL;
     constexpr uint64_t kTime1457Ns = 145'700'000ULL * 1'000'000ULL;
-
-    struct TestCase {
-        std::string name;
-        void (*fn)();
-    };
-
-    std::vector<TestCase>& registry() {
-        static std::vector<TestCase> cases;
-        return cases;
-    }
-
-    struct Registrar {
-        Registrar(const char* name, void (*fn)()) {
-            registry().push_back({name, fn});
-        }
-    };
-
-    struct TestFailure : std::runtime_error {
-        using std::runtime_error::runtime_error;
-    };
-
-    void check(bool cond, const char* expr, int line) {
-        if (!cond) {
-            throw TestFailure("Assertion failed at line " + std::to_string(line) + ": " + expr);
-        }
-    }
-
-    template <typename A, typename B>
-    void check_eq(const A& a, const B& b, const char* expr_a, const char* expr_b, int line) {
-        if (!(a == b)) {
-            throw TestFailure("Equality failed at line " + std::to_string(line) + ": " + expr_a + " != " + expr_b);
-        }
-    }
-
-#define TEST_CASE(name)                                      \
-    static void test_##name();                               \
-    static Registrar reg_##name(#name, &test_##name);        \
-    static void test_##name()
-
-#define EXPECT_TRUE(cond) check(static_cast<bool>(cond), #cond, __LINE__)
-#define EXPECT_FALSE(cond) check(!static_cast<bool>(cond), "!(" #cond ")", __LINE__)
-#define EXPECT_EQ(a, b) check_eq((a), (b), #a, #b, __LINE__)
 
     Event make_event(uint64_t ts, uint64_t seq, uint64_t id, int64_t price, int64_t vol, EventType type, Side side) {
         return Event{
@@ -94,7 +49,7 @@ namespace {
     }
 
     // #1 SingleOrder
-    TEST_CASE(SingleOrder) {
+    TEST(OrderBookTest, SingleOrder) {
         OrderBook book;
         book.apply(make_event(kTime0930Ns, 1, 101, 100000, 300, EventType::ADD, Side::BUY));
 
@@ -104,13 +59,14 @@ namespace {
         EXPECT_EQ(book.order_count(), size_t{1});
         EXPECT_EQ(book.bid_level_count(), size_t{1});
         EXPECT_EQ(book.ask_level_count(), size_t{0});
-        EXPECT_TRUE(book.best_bid().has_value());
+        ASSERT_TRUE(book.best_bid().has_value());
         EXPECT_EQ(*book.best_bid(), 100000);
         EXPECT_FALSE(book.best_ask().has_value());
+        ASSERT_TRUE(book.bid_volume_at(100000).has_value());
         EXPECT_EQ(*book.bid_volume_at(100000), 300);
 
         const Order* o = book.get_order(101);
-        EXPECT_TRUE(o != nullptr);
+        ASSERT_NE(o, nullptr);
         EXPECT_EQ(o->prev, nullptr);
         EXPECT_EQ(o->next, nullptr);
         EXPECT_EQ(ahead_volume(o), 0);
@@ -123,7 +79,7 @@ namespace {
     }
 
     // #2 FrontOfQueue, #3 MiddleOfQueue, #4 BackOfQueue
-    TEST_CASE(QueuePositions_FrontMiddleBack) {
+    TEST(OrderBookTest, QueuePositionsFrontMiddleBack) {
         OrderBook book;
         book.apply(make_event(kTime0930Ns, 1, 1, 100000, 300, EventType::ADD, Side::BUY));
         book.apply(make_event(kTime0930Ns, 2, 2, 100000, 500, EventType::ADD, Side::BUY));
@@ -132,6 +88,9 @@ namespace {
         const Order* o1 = book.get_order(1);
         const Order* o2 = book.get_order(2);
         const Order* o3 = book.get_order(3);
+        ASSERT_NE(o1, nullptr);
+        ASSERT_NE(o2, nullptr);
+        ASSERT_NE(o3, nullptr);
         const auto& lv = book.bid()->at(100000);
 
         // FrontOfQueue
@@ -158,14 +117,14 @@ namespace {
     }
 
     // #5 AskSide
-    TEST_CASE(AskSide) {
+    TEST(OrderBookTest, AskSide) {
         OrderBook book;
         book.apply(make_event(kTime0930Ns, 1, 1, 100500, 100, EventType::ADD, Side::SELL));
         book.apply(make_event(kTime0930Ns, 2, 2, 100200, 200, EventType::ADD, Side::SELL));
         book.apply(make_event(kTime0930Ns, 3, 3, 100200, 300, EventType::ADD, Side::SELL));
 
         EXPECT_TRUE(book.is_good());
-        EXPECT_TRUE(book.best_ask().has_value());
+        ASSERT_TRUE(book.best_ask().has_value());
         EXPECT_EQ(*book.best_ask(), 100200);
         EXPECT_EQ(book.ask_level_count(), size_t{2});
         EXPECT_EQ(*book.ask_volume_at(100200), 500);
@@ -173,7 +132,7 @@ namespace {
     }
 
     // #6 MultiplePriceLevels
-    TEST_CASE(MultiplePriceLevels) {
+    TEST(OrderBookTest, MultiplePriceLevels) {
         OrderBook book;
         book.apply(make_event(kTime0930Ns, 1, 1, 100000, 100, EventType::ADD, Side::BUY));
         book.apply(make_event(kTime0930Ns, 2, 2, 100000, 200, EventType::ADD, Side::BUY));
@@ -199,71 +158,69 @@ namespace {
         EXPECT_EQ(*book.bid_volume_at(99900), 300);
     }
 
-    // #7 AfterCancel（分别覆盖 PriceLevel 指针重置 + OrderBook 撤头/中/尾）
-    TEST_CASE(AfterCancel) {
-        // 1. PriceLevel 直接验证节点摘除后 prev/next/level 清零
-        {
-            PriceLevel level(100000);
-            Order o1{.order_id = 1, .timestamp = kTime0930Ns, .price = 100000, .volume = 100, .original_volume = 100, .side = Side::BUY};
-            Order o2{.order_id = 2, .timestamp = kTime0930Ns, .price = 100000, .volume = 200, .original_volume = 200, .side = Side::BUY};
-            Order o3{.order_id = 3, .timestamp = kTime0930Ns, .price = 100000, .volume = 300, .original_volume = 300, .side = Side::BUY};
+    // #7 AfterCancel（PriceLevel 指针重置 + OrderBook 撤头/尾）
+    TEST(PriceLevelTest, RemoveOrderResetsLinksAndCounts) {
+        PriceLevel level(100000);
+        Order o1{.order_id = 1, .timestamp = kTime0930Ns, .price = 100000, .volume = 100, .original_volume = 100, .side = Side::BUY};
+        Order o2{.order_id = 2, .timestamp = kTime0930Ns, .price = 100000, .volume = 200, .original_volume = 200, .side = Side::BUY};
+        Order o3{.order_id = 3, .timestamp = kTime0930Ns, .price = 100000, .volume = 300, .original_volume = 300, .side = Side::BUY};
 
-            level.add_order(&o1);
-            level.add_order(&o2);
-            level.add_order(&o3);
+        level.add_order(&o1);
+        level.add_order(&o2);
+        level.add_order(&o3);
 
-            // 撤队中
-            level.remove_order(&o2);
-            EXPECT_EQ(o2.prev, nullptr);
-            EXPECT_EQ(o2.next, nullptr);
-            EXPECT_EQ(o2.level, nullptr);
-            EXPECT_EQ(o1.next, &o3);
-            EXPECT_EQ(o3.prev, &o1);
-            EXPECT_EQ(level.total_volume(), 400);
-            EXPECT_EQ(level.order_count(), 2);
+        // 撤队中
+        level.remove_order(&o2);
+        EXPECT_EQ(o2.prev, nullptr);
+        EXPECT_EQ(o2.next, nullptr);
+        EXPECT_EQ(o2.level, nullptr);
+        EXPECT_EQ(o1.next, &o3);
+        EXPECT_EQ(o3.prev, &o1);
+        EXPECT_EQ(level.total_volume(), 400);
+        EXPECT_EQ(level.order_count(), 2);
 
-            // 撤队首
-            level.remove_order(&o1);
-            EXPECT_EQ(o1.prev, nullptr);
-            EXPECT_EQ(o1.next, nullptr);
-            EXPECT_EQ(o1.level, nullptr);
-            EXPECT_EQ(level.head(), &o3);
-            EXPECT_EQ(level.tail(), &o3);
-            EXPECT_EQ(o3.prev, nullptr);
+        // 撤队首
+        level.remove_order(&o1);
+        EXPECT_EQ(o1.prev, nullptr);
+        EXPECT_EQ(o1.next, nullptr);
+        EXPECT_EQ(o1.level, nullptr);
+        EXPECT_EQ(level.head(), &o3);
+        EXPECT_EQ(level.tail(), &o3);
+        EXPECT_EQ(o3.prev, nullptr);
 
-            // 撤队尾（仅剩一笔）
-            level.remove_order(&o3);
-            EXPECT_TRUE(level.is_empty());
-            EXPECT_EQ(level.head(), nullptr);
-            EXPECT_EQ(level.tail(), nullptr);
-            EXPECT_EQ(level.total_volume(), 0);
-        }
+        // 撤队尾（仅剩一笔）
+        level.remove_order(&o3);
+        EXPECT_TRUE(level.is_empty());
+        EXPECT_EQ(level.head(), nullptr);
+        EXPECT_EQ(level.tail(), nullptr);
+        EXPECT_EQ(level.total_volume(), 0);
+    }
 
-        // 2. OrderBook 撤队首、撤队尾
-        {
-            OrderBook book;
-            book.apply(make_event(kTime0930Ns, 1, 1, 100000, 100, EventType::ADD, Side::BUY));
-            book.apply(make_event(kTime0930Ns, 2, 2, 100000, 200, EventType::ADD, Side::BUY));
-            book.apply(make_event(kTime0930Ns, 3, 3, 100000, 300, EventType::ADD, Side::BUY));
+    TEST(OrderBookTest, AfterCancel) {
+        OrderBook book;
+        book.apply(make_event(kTime0930Ns, 1, 1, 100000, 100, EventType::ADD, Side::BUY));
+        book.apply(make_event(kTime0930Ns, 2, 2, 100000, 200, EventType::ADD, Side::BUY));
+        book.apply(make_event(kTime0930Ns, 3, 3, 100000, 300, EventType::ADD, Side::BUY));
 
-            // 撤队首 1 -> 2 变队首
-            book.apply(make_event(kTime0930Ns, 4, 1, 100000, 100, EventType::CANCEL, Side::BUY));
-            EXPECT_EQ(book.get_order(1), nullptr);
-            EXPECT_EQ(book.bid()->at(100000).head(), book.get_order(2));
-            EXPECT_EQ(book.get_order(2)->prev, nullptr);
-            EXPECT_EQ(*book.bid_volume_at(100000), 500);
+        // 撤队首 1 -> 2 变队首
+        book.apply(make_event(kTime0930Ns, 4, 1, 100000, 100, EventType::CANCEL, Side::BUY));
+        EXPECT_EQ(book.get_order(1), nullptr);
+        const Order* o2 = book.get_order(2);
+        ASSERT_NE(o2, nullptr);
+        EXPECT_EQ(book.bid()->at(100000).head(), o2);
+        EXPECT_EQ(o2->prev, nullptr);
+        EXPECT_EQ(*book.bid_volume_at(100000), 500);
 
-            // 撤队尾 3 -> 2 变队尾
-            book.apply(make_event(kTime0930Ns, 5, 3, 100000, 300, EventType::CANCEL, Side::BUY));
-            EXPECT_EQ(book.get_order(3), nullptr);
-            EXPECT_EQ(book.bid()->at(100000).tail(), book.get_order(2));
-            EXPECT_EQ(book.get_order(2)->next, nullptr);
-            EXPECT_EQ(*book.bid_volume_at(100000), 200);
-        }
+        // 撤队尾 3 -> 2 变队尾
+        book.apply(make_event(kTime0930Ns, 5, 3, 100000, 300, EventType::CANCEL, Side::BUY));
+        EXPECT_EQ(book.get_order(3), nullptr);
+        EXPECT_EQ(book.bid()->at(100000).tail(), o2);
+        EXPECT_EQ(o2->next, nullptr);
+        EXPECT_EQ(*book.bid_volume_at(100000), 200);
     }
 
     // #8 AfterPartialExecute
-    TEST_CASE(AfterPartialExecute) {
+    TEST(OrderBookTest, AfterPartialExecute) {
         OrderBook book;
         book.apply(make_event(kTime0930Ns, 1, 10, 100000, 500, EventType::ADD, Side::BUY));
         book.apply(make_event(kTime0930Ns, 2, 20, 100000, 100, EventType::ADD, Side::BUY));
@@ -272,7 +229,7 @@ namespace {
         book.apply(make_event(kTime0930Ns, 3, 10, 100000, 200, EventType::EXECUTE, Side::BUY));
         EXPECT_TRUE(book.is_good());
         const Order* o10 = book.get_order(10);
-        EXPECT_TRUE(o10 != nullptr);
+        ASSERT_NE(o10, nullptr);
         EXPECT_EQ(o10->volume, 300);
         EXPECT_EQ(o10->original_volume, 500);
         EXPECT_EQ(book.bid()->at(100000).head(), o10);
@@ -295,14 +252,14 @@ namespace {
     }
 
     // #9 PendingTrade（含部分抵扣、分批到达与全额抵消）
-    TEST_CASE(PendingTrade) {
+    TEST(OrderBookTest, PendingTrade) {
         OrderBook book;
 
         // 1. 成交先于委托到达（连续两笔共 200 股）
         book.apply(make_event(kTime0930Ns, 1, 500, 100000, 120, EventType::EXECUTE, Side::BUY));
         book.apply(make_event(kTime0930Ns, 2, 500, 100000, 80, EventType::EXECUTE, Side::BUY));
         EXPECT_TRUE(book.is_good());
-        EXPECT_TRUE(book.ob_state() > 0); // 存在未核销 pending trade
+        EXPECT_GT(book.ob_state(), 0); // 存在未核销 pending trade
 
         // 2. 委托到达（500 股），抵扣后挂 300 股入簿
         book.apply(make_event(kTime0930Ns, 3, 500, 100000, 500, EventType::ADD, Side::BUY));
@@ -310,7 +267,7 @@ namespace {
         EXPECT_EQ(book.ob_state(), 0);
         EXPECT_EQ(book.order_count(), size_t{1});
         const Order* o = book.get_order(500);
-        EXPECT_TRUE(o != nullptr);
+        ASSERT_NE(o, nullptr);
         EXPECT_EQ(o->volume, 300);
         EXPECT_EQ(o->original_volume, 500);
         EXPECT_EQ(*book.bid_volume_at(100000), 300);
@@ -325,23 +282,23 @@ namespace {
     }
 
     // #10 OrderNotFound
-    TEST_CASE(OrderNotFound) {
+    TEST(OrderBookTest, OrderNotFound) {
         OrderBook book;
         book.apply(make_event(kTime0930Ns, 1, 1, 100000, 300, EventType::ADD, Side::BUY));
         book.apply(make_event(kTime0930Ns, 2, 99999, 100000, 100, EventType::CANCEL, Side::BUY));
 
         EXPECT_FALSE(book.is_good());
-        // 已有挂单未被污染
         EXPECT_EQ(book.order_count(), size_t{1});
         EXPECT_EQ(*book.bid_volume_at(100000), 300);
     }
 
     // TESTING.md 第四部分：5 步最小手算验证序列
-    TEST_CASE(HandCalculatedSequence) {
+    TEST(OrderBookTest, HandCalculatedSequence) {
         OrderBook book;
 
         // 步骤 1: ADD id=1, BUY, 10.00 x 300
         book.apply(make_event(kTime0930Ns, 1, 1, 100000, 300, EventType::ADD, Side::BUY));
+        ASSERT_TRUE(book.best_bid().has_value());
         EXPECT_EQ(*book.best_bid(), 100000);
         EXPECT_EQ(*book.bid_volume_at(100000), 300);
         EXPECT_EQ(book.bid()->at(100000).order_count(), 1);
@@ -358,11 +315,13 @@ namespace {
         // 步骤 3: ADD id=3, SELL, 10.02 x 400
         book.apply(make_event(kTime0930Ns, 3, 3, 100200, 400, EventType::ADD, Side::SELL));
         EXPECT_EQ(*book.best_bid(), 100000);
+        ASSERT_TRUE(book.best_ask().has_value());
         EXPECT_EQ(*book.best_ask(), 100200);
         EXPECT_EQ(*book.best_ask() - *book.best_bid(), 200);
 
         // 步骤 4: EXECUTE id=1, BUY, 10.00 x 100
         book.apply(make_event(kTime0930Ns, 4, 1, 100000, 100, EventType::EXECUTE, Side::BUY));
+        ASSERT_NE(book.get_order(1), nullptr);
         EXPECT_EQ(book.get_order(1)->volume, 200);
         EXPECT_EQ(*book.bid_volume_at(100000), 700);
         EXPECT_EQ(book.bid()->at(100000).order_count(), 2);
@@ -382,7 +341,7 @@ namespace {
     }
 
     // 集合竞价状态机、交叉盘口检测与收盘跳过
-    TEST_CASE(AuctionStateAndCrossedBook) {
+    TEST(OrderBookTest, AuctionStateAndCrossedBook) {
         OrderBook book;
 
         // 09:20 开盘集合竞价：允许买价 >= 卖价
@@ -408,13 +367,14 @@ namespace {
     }
 
     // 负值防御与异常事件过滤
-    TEST_CASE(NegativeDefenseAndInvalidInputs) {
+    TEST(OrderBookTest, NegativeDefenseAndInvalidInputs) {
         // 超额成交不产生负值，并标记 is_good = false
         {
             OrderBook book;
             book.apply(make_event(kTime0930Ns, 1, 1, 100000, 100, EventType::ADD, Side::BUY));
             book.apply(make_event(kTime0930Ns, 2, 1, 100000, 150, EventType::EXECUTE, Side::BUY));
             EXPECT_FALSE(book.is_good());
+            ASSERT_NE(book.get_order(1), nullptr);
             EXPECT_EQ(book.get_order(1)->volume, 100);
         }
 
@@ -439,22 +399,3 @@ namespace {
     }
 
 } // namespace
-
-int main() {
-    int passed = 0;
-    int failed = 0;
-
-    for (const auto& tc : registry()) {
-        try {
-            tc.fn();
-            std::cout << "[PASS] " << tc.name << '\n';
-            ++passed;
-        } catch (const std::exception& ex) {
-            std::cerr << "[FAIL] " << tc.name << ": " << ex.what() << '\n';
-            ++failed;
-        }
-    }
-
-    std::cout << "Summary: " << passed << " passed, " << failed << " failed.\n";
-    return failed == 0 ? 0 : 1;
-}
