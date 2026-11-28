@@ -27,9 +27,10 @@ else()
     set(_ORDERFLOW_ENGINE_IS_TOP_LEVEL OFF)
 endif()
 
-option(ORDERFLOW_ENGINE_BUILD_TESTS     "Build unit tests" ${_ORDERFLOW_ENGINE_IS_TOP_LEVEL})
-option(ORDERFLOW_ENGINE_BUILD_EXAMPLES  "Build example programs" OFF)
-option(ORDERFLOW_ENGINE_ENABLE_WARNINGS "Enable strict compiler warnings" ON)
+option(ORDERFLOW_ENGINE_BUILD_TESTS      "Build unit tests" ${_ORDERFLOW_ENGINE_IS_TOP_LEVEL})
+option(ORDERFLOW_ENGINE_BUILD_BENCHMARKS "Build benchmark programs" ${_ORDERFLOW_ENGINE_IS_TOP_LEVEL})
+option(ORDERFLOW_ENGINE_BUILD_EXAMPLES   "Build example programs" OFF)
+option(ORDERFLOW_ENGINE_ENABLE_WARNINGS  "Enable strict compiler warnings" ON)
 
 # ------------------------------------------------------------------------------
 # Sources & Headers
@@ -79,11 +80,15 @@ target_include_directories(orderflow_engine ${ORDERFLOW_ENGINE_VISIBILITY}
 target_compile_features(orderflow_engine ${ORDERFLOW_ENGINE_VISIBILITY} cxx_std_20)
 
 # ------------------------------------------------------------------------------
-# Subdirectories (Tests / Examples)
+# Subdirectories (Tests / Benchmarks / Examples)
 # ------------------------------------------------------------------------------
 if(ORDERFLOW_ENGINE_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(ORDERFLOW_ENGINE_BUILD_BENCHMARKS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/CMakeLists.txt")
+    add_subdirectory(benchmarks)
 endif()
 
 if(ORDERFLOW_ENGINE_BUILD_EXAMPLES AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt")
